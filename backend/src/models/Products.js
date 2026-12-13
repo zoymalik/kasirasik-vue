@@ -1,36 +1,62 @@
 import { Sequelize } from "sequelize";
 import db from "../config/Database.js";
-import Category from "./Category.js";
 
-const {DataTypes} = Sequelize;
-const Products = db.define('products',{
-    name:{
+const { DataTypes } = Sequelize;
+
+const Products = db.define('products', {
+    name: {
         type: DataTypes.STRING,
-        unique: true,
-        allowNull: false
+        allowNull: false,
+        validate: {
+            notEmpty: true
+        }
     },
-    price:{
+    sku: {
+        type: DataTypes.STRING,
+        allowNull: true
+    },
+    price: {
         type: DataTypes.INTEGER,
-        allowNull: false
+        allowNull: false,
+        validate: {
+            min: 0
+        }
     },
-    stock:{
+    cost_price: {
         type: DataTypes.INTEGER,
-        allowNull: false
+        allowNull: false,
+        defaultValue: 0,
+        validate: {
+            min: 0
+        }
     },
-    category_id:{
-        type: DataTypes.INTEGER
+    stock: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        defaultValue: 0,
+        validate: {
+            min: 0
+        }
+    },
+    min_stock: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        defaultValue: 5,
+        validate: {
+            min: 0
+        }
+    },
+    is_active: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: true
+    },
+    category_id: {
+        type: DataTypes.INTEGER,
+        allowNull: true
     }
-},{
-    freezeTableName: true,
+}, {
+    freezeTableName: true
 });
 
-
-Category.hasMany(Products, {foreignKey:'category_id'})
-Products.belongsTo(Category, {foreignKey:'category_id'})
-
 export default Products;
-
-
-(async()=>{
-    await db.sync();
-})()
