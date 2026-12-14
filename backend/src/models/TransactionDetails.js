@@ -1,49 +1,39 @@
 import { Sequelize } from "sequelize";
 import db from "../config/Database.js";
-import Transactions from "./Transaction.js";
-import Products from "./Products.js";
 
+const { DataTypes } = Sequelize;
 
-
-const {DataTypes} = Sequelize;
-const TransactionDetails = db.define('transaction_details',{
-    transaction_id:{
-        type:DataTypes.INTEGER
+const TransactionDetails = db.define('transaction_details', {
+    transaction_id: {
+        type: DataTypes.INTEGER,
+        allowNull: false
     },
-    product_id:{
-        type: DataTypes.INTEGER
+    product_id: {
+        type: DataTypes.INTEGER,
+        allowNull: false
     },
-    quantity:{
-        type: DataTypes.INTEGER
+    quantity: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        validate: {
+            min: 1
+        }
     },
-    price_each:{
-        type: DataTypes.INTEGER
+    price_each: {
+        type: DataTypes.INTEGER,
+        allowNull: false
     },
-    subtotal:{
-        type: DataTypes.INTEGER
+    cost_each: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        defaultValue: 0
     },
-
-},{
+    subtotal: {
+        type: DataTypes.INTEGER,
+        allowNull: false
+    }
+}, {
     freezeTableName: true
-})
-
-Transactions.hasMany(TransactionDetails, {foreignKey:'transaction_id'})
-TransactionDetails.belongsTo(Transactions, {foreignKey:'transaction_id'})
-
-
-
-Products.hasMany(TransactionDetails, {foreignKey:'product_id'})
-TransactionDetails.belongsTo(Products, {foreignKey:'product_id'})
-
-
-
+});
 
 export default TransactionDetails;
-
-(async()=>{
-    await db.sync();
-})()
-
-
-// price_each : Harga satuan saat transaksi
-// subtotal : quantity × price_each
