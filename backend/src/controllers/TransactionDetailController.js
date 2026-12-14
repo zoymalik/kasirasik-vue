@@ -1,163 +1,144 @@
-import TransactionDetails from "../models/TransactionDetails.js";
-import Products from "../models/Products.js";
-import Transactions from "../models/Transaction.js";
 import { Op, Sequelize } from "sequelize";
+import { Products, TransactionDetails, Transactions } from "../models/index.js";
+import { AppError, asyncHandler, parsePagination, sendSuccess } from "../utils/http.js";
 
-
-
-export const getAllTransactionDetails = async (req, res) => {
-    try {
-        const {
-            page = 1,
-            limit = 10,
-            sort = 'createdAt',
-            order = 'desc',
-            search = '',
-            startDate,
-            endDate
-        } = req.query;
-
-        const offset = (page - 1) * limit;
-
-        // Buat filter untuk tanggal transaksi
-        const transactionWhere = {};
-        if (startDate && endDate) {
-            transactionWhere.createdAt = {
-                [Op.between]: [new Date(startDate), new Date(endDate)]
-            };
-        }
-
-        // Buat filter pencarian nama produk
-        const productWhere = {};
-        if (search) {
-            productWhere.name = {
-                [Op.like]: `%${search}%`
-            };
-        }
-
-        // Dapatkan semua data transaksi yang sesuai filter (pagination + count)
-        const { count, rows } = await TransactionDetails.findAndCountAll({
-            where: {}, // kosong karena filter di dalam include
-            include: [
-                {
-                    model: Products,
-                    where: productWhere,
-                    required: false
-                },
-                {
-                    model: Transactions,
-                    where: transactionWhere,
-                    required: true
-                }
-            ],
-            order: [[Sequelize.col(sort), order]], // aman untuk sort relasi
-            limit: parseInt(limit),
-            offset: parseInt(offset)
-        });
-
-        res.status(200).json({
-            totalData: count,
-            totalPages: Math.ceil(count / limit),
-            currentPage: parseInt(page),
-            data: rows
-        });
-    } catch (err) {
-        console.error(err);
-        res.status(500).json({ error: 'Gagal mengambil data detail transaksi' });
-    }
+const ALLOWED_DETAIL_SORT = {
+    createdAt: "transaction_details.createdAt",
+    id: "transaction_details.id",
+    quantity: "transaction_details.quantity",
+    subtotal: "transaction_details.subtotal"
 };
 
-export const getTransactionDetailsByTransactionId = async (req, res) => {
+export const getAllTransactionDetails = asyncHandler(async (req, res) => {
+    const { page, limit, offset } = parsePagination(req.query, 10);
+    const {
+        sort = "createdAt",
+        order = "desc",
+        search = "",
+        startDate,
+        endDate
+    } = req.query;
+
+    const sortCol = ALLOWED_DETAIL_SORT[sort] || ALLOWED_DETAIL_SORT.createdAt;
+    const sortDir = String(order).toLowerCase() === "asc" ? "ASC" : "DESC";
+
+    const transactionWhere = {};
+    if (req.user.role !== "admin") {
+        transactionWhere.user_id = req.user.id;
+    }
+    if (startDate && endDate) {
+        transactionWhere.createdAt = {
+            [Op.between]: [new Date(startDate), new Date(endDate)]
+        };
+    }
+
+    const productWhere = {};
+    if (search) {
+        productWhere.name = { [Op.like]: `%${search}%` };
+    }
+
+    const { count, rows } = await TransactionDetails.findAndCountAll({
+        where: {},
+        include: [
+            {
+                model: Products,
+                where: productWhere,
+                required: Boolean(search)
+            },
+            {
+                model: Transactions,
+                where: transactionWhere,
+                required: true
+            }
+        ],
+        order: [[Sequelize.col(sortCol), sortDir]],
+        limit,
+        offset
+    });
+
+    return sendSuccess(res, 200, "Detail transaksi berhasil diambil", rows, {
+        totalData: count,
+        totalPages: Math.ceil(count / limit),
+        currentPage: page
+    });
+});
+
+export const getTransactionDetailsByTransactionId = asyncHandler(async (req, res) => {
     const { transaction_id } = req.params;
-    try {
-        const details = await TransactionDetails.findAll({
-            where: { transaction_id },
-            include: [{ model: Products }]
-        });
 
-        if (!details || details.length === 0) {
-            return res.status(404).json({ message: 'Detail transaksi tidak ditemukan' });
-        }
-
-        res.status(200).json(details);
-    } catch (err) {
-        res.status(500).json({ error: 'Gagal mengambil detail transaksi' });
+    const trx = await Transactions.findByPk(transaction_id);
+    if (!trx) {
+        throw new AppError("Transaksi tidak ditemukan", 404);
     }
-};
-
-export const createTransactionDetail = async (req, res) => {
-    const { transaction_id, product_id, quantity, price_each } = req.body;
-
-    try {
-        const subtotal = quantity * price_each;
-        const detail = await TransactionDetails.create({
-            transaction_id,
-            product_id,
-            quantity,
-            price_each,
-            subtotal
-        });
-
-        res.status(201).json(detail);
-    } catch (err) {
-        res.status(500).json({ error: 'Gagal menambahkan detail transaksi' });
+    if (req.user.role !== "admin" && trx.user_id !== req.user.id) {
+        throw new AppError("Anda tidak memiliki izin mengakses detail transaksi ini", 403);
     }
-};
 
+    const details = await TransactionDetails.findAll({
+        where: { transaction_id },
+        include: [{ model: Products }]
+    });
 
-// GET /transactions-summary
-export const getTransactionSummary = async (req, res) => {
-    try {
-        const {
-            page = 1,
-            limit = 10,
-            sort = 'createdAt',
-            order = 'desc',
-            startDate,
-            endDate
-        } = req.query;
+    return sendSuccess(res, 200, "Detail transaksi berhasil diambil", details);
+});
 
-        const offset = (page - 1) * limit;
+export const getTransactionSummary = asyncHandler(async (req, res) => {
+    const { page, limit, offset } = parsePagination(req.query, 10);
+    const {
+        sort = "createdAt",
+        order = "desc",
+        startDate,
+        endDate,
+        status = "completed"
+    } = req.query;
 
-        const transactionWhere = {};
-        if (startDate && endDate) {
-            transactionWhere.createdAt = {
-                [Op.between]: [new Date(startDate), new Date(endDate)]
-            };
-        }
-        const { count, rows } = await Transactions.findAndCountAll({
-            where: transactionWhere,
-            include: [
-                {
-                    model: TransactionDetails,
-                    include: [Products]
-                }
-            ],
-            distinct: true, // ✅ ini penting untuk hitung transaksi unik
-            order: [[sort, order]],
-            limit: parseInt(limit),
-            offset: parseInt(offset)
-        });
+    const allowedSort = ["id", "createdAt", "total_price"];
+    const safeSort = allowedSort.includes(sort) ? sort : "createdAt";
+    const safeOrder = String(order).toLowerCase() === "asc" ? "ASC" : "DESC";
 
-
-        const mappedData = rows.map((transaction) => {
-            const totalItems = transaction.transaction_details.reduce((sum, item) => sum + item.quantity, 0);
-            return {
-                id: transaction.id,
-                createdAt: transaction.createdAt,
-                total_price: transaction.total_price,
-                totalItems
-            };
-        });
-
-        res.status(200).json({
-            totalData: count,
-            totalPages: Math.ceil(count / limit),
-            currentPage: parseInt(page),
-            data: mappedData
-        });
-    } catch (err) {
-        console.error(err);
-        res.status(500).json({ error: 'Gagal mengambil ringkasan transaksi' });
+    const transactionWhere = {};
+    if (req.user.role !== "admin") {
+        transactionWhere.user_id = req.user.id;
     }
-};
+    if (status && ["completed", "voided"].includes(status)) {
+        transactionWhere.status = status;
+    }
+    if (startDate && endDate) {
+        transactionWhere.createdAt = {
+            [Op.between]: [new Date(startDate), new Date(endDate)]
+        };
+    }
+
+    const { count, rows } = await Transactions.findAndCountAll({
+        where: transactionWhere,
+        include: [
+            {
+                model: TransactionDetails,
+                include: [{ model: Products, attributes: ["id", "name", "sku"] }]
+            }
+        ],
+        distinct: true,
+        order: [[safeSort, safeOrder]],
+        limit,
+        offset
+    });
+
+    const mappedData = rows.map((transaction) => {
+        const totalItems = transaction.transaction_details.reduce((sum, item) => sum + item.quantity, 0);
+        return {
+            id: transaction.id,
+            invoice_number: transaction.invoice_number,
+            createdAt: transaction.createdAt,
+            payment_method: transaction.payment_method,
+            status: transaction.status,
+            total_price: transaction.total_price,
+            totalItems
+        };
+    });
+
+    return sendSuccess(res, 200, "Ringkasan transaksi berhasil diambil", mappedData, {
+        totalData: count,
+        totalPages: Math.ceil(count / limit),
+        currentPage: page
+    });
+});
