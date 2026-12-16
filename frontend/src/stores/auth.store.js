@@ -2,18 +2,21 @@ import { defineStore } from "pinia";
 import { ref, computed } from "vue";
 import { authService } from "../services/auth.services.js";
 
+const VALID_ROLES = ["admin", "cashier"];
+
 export const useAuthStore = defineStore("auth", () => {
   const user = ref(null);
   const token = ref(localStorage.getItem("token"));
 
   const loading = ref(false);
   const initialized = ref(false);
+  let initPromise = null;
 
   const isAuthenticated = computed(() => Boolean(user.value && token.value));
 
   const role = computed(() => user.value?.role ?? null);
   const isAdmin = computed(() => role.value === "admin");
-  const isCashier = computed(() => role.value === "kasir");
+  const isCashier = computed(() => role.value === "cashier");
 
   function clearSession() {
     localStorage.removeItem("token");
@@ -28,22 +31,23 @@ export const useAuthStore = defineStore("auth", () => {
 
     try {
       const response = await authService.login(credentials);
+      const userData = response?.data || response?.user;
 
-      if (!response.token || !response.user) {
+      if (!response?.token || !userData) {
         throw new Error("Respons autentikasi tidak valid.");
       }
 
-      if (!["admin", "kasir"].includes(response.user.role)) {
+      if (!VALID_ROLES.includes(userData.role)) {
         throw new Error("Role pengguna tidak dikenali.");
       }
 
       localStorage.setItem("token", response.token);
 
       token.value = response.token;
-      user.value = response.user;
+      user.value = userData;
       initialized.value = true;
 
-      return response.user;
+      return userData;
     } finally {
       loading.value = false;
     }
@@ -54,6 +58,8 @@ export const useAuthStore = defineStore("auth", () => {
       if (token.value) {
         await authService.logout();
       }
+    } catch {
+      // Tetap bersihkan sesi lokal meskipun token sudah kedaluwarsa di server.
     } finally {
       clearSession();
     }
@@ -61,6 +67,7 @@ export const useAuthStore = defineStore("auth", () => {
 
   async function initializeAuth() {
     if (initialized.value) return;
+    if (initPromise) return initPromise;
 
     if (!token.value) {
       user.value = null;
@@ -70,28 +77,33 @@ export const useAuthStore = defineStore("auth", () => {
 
     loading.value = true;
 
-    try {
-      const currentUser = await authService.getCurrentUser();
+    initPromise = (async () => {
+      try {
+        const response = await authService.getCurrentUser();
+        const currentUser = response?.data || response?.user || response;
 
-      if (!currentUser || !["admin", "kasir"].includes(currentUser.role)) {
-        clearSession();
-        return;
-      }
+        if (!currentUser || !VALID_ROLES.includes(currentUser.role)) {
+          clearSession();
+          return;
+        }
 
-      user.value = currentUser;
-      initialized.value = true;
-    } catch (error) {
-      if (error.response?.status === 401) {
-        clearSession();
-      } else {
-        // Gangguan jaringan atau permission tidak menghapus sesi.
-        // initialized tetap false agar dapat dicoba kembali.
-        initialized.value = false;
-        throw error;
+        user.value = currentUser;
+        initialized.value = true;
+      } catch (error) {
+        const status = error.response?.status;
+        if (status === 401 || status === 403) {
+          clearSession();
+        } else {
+          initialized.value = false;
+          throw error;
+        }
+      } finally {
+        loading.value = false;
+        initPromise = null;
       }
-    } finally {
-      loading.value = false;
-    }
+    })();
+
+    return initPromise;
   }
 
   return {

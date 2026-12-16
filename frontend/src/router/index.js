@@ -6,6 +6,7 @@ import {
 import { useAuthStore } from '../stores/auth.store.js'
 import { pinia } from '../stores/pinia.js';
 import { createAuthGuard } from './guards.js';
+import { setUnauthorizedHandler } from '../services/api.js';
 
 
 
@@ -71,7 +72,7 @@ const routes = [
         component: ()=> import("../layouts/CashierLayout.vue"),
         meta:{
             requiresAuth:true,
-            roles: ["kasir"]
+            roles: ["cashier"]
         },
         children:[
             {
@@ -123,8 +124,20 @@ const router = createRouter({
     }
 });
 
+const authStore = useAuthStore(pinia);
+
+setUnauthorizedHandler(() => {
+    authStore.clearSession();
+    if (router.currentRoute.value.meta?.requiresAuth) {
+        router.replace({
+            name: "login",
+            query: { redirect: router.currentRoute.value.fullPath }
+        });
+    }
+});
+
 router.beforeEach(
-    createAuthGuard(useAuthStore(pinia))
+    createAuthGuard(authStore)
 );
 
 export default router

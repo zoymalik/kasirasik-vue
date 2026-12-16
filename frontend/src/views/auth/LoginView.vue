@@ -16,11 +16,11 @@
 
                     <div>
                         <label class="mb-2 block text-sm font-medium text-slate-700">
-                            Username
+                            Email
                         </label>
 
-                        <input v-model.trim="username" type="text" autocomplete="username"
-                            placeholder="Masukkan username"
+                        <input v-model.trim="email" type="email" autocomplete="email"
+                            placeholder="Masukkan Email"
                             class="w-full rounded-lg border border-slate-300 px-4 py-3 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
                     </div>
 
@@ -57,41 +57,54 @@ const router = useRouter();
 const route = useRoute();
 const authStore = useAuthStore();
 
-const username = ref("")
+const email = ref("")
 const password = ref("")
 const errorMessage = ref("")
 
+function getSafeRedirect(redirectParam, role) {
+    if (typeof redirectParam !== "string" || !redirectParam.startsWith("/") || redirectParam.startsWith("//")) {
+        return null;
+    }
+    if (role === "admin" && redirectParam.startsWith("/admin")) {
+        return redirectParam;
+    }
+    if (role === "cashier" && redirectParam.startsWith("/cashier")) {
+        return redirectParam;
+    }
+    return null;
+}
+
 async function handleLogin() {
     errorMessage.value = "";
-    if (!username.value || !password.value) {
-        errorMessage.value = "Username dan password wajib diisi"
+    if (!email.value || !password.value) {
+        errorMessage.value = "Email dan password wajib diisi"
         return;
     }
 
     try {
         const user = await authStore.login({
-            username: username.value,
+            email: email.value,
             password: password.value
         });
 
+        const safeRedirect = getSafeRedirect(route.query.redirect, user.role);
+
         if (user.role === "admin") {
-            await router.replace(
-                route.query.redirect || { name: "admin-dashboard" }
-            )
-        } else if (user.role === "kasir") {
-            await router.replace(
-                route.query.redirect || { name: "cashier-dashboard" }
-            )
+            await router.replace(safeRedirect || { name: "admin-dashboard" });
+        } else if (user.role === "cashier") {
+            await router.replace(safeRedirect || { name: "cashier-dashboard" });
         } else {
             authStore.clearSession();
-            errorMessage.value = "Role pengguna tidak dikenali"
+            errorMessage.value = "Role pengguna tidak dikenali";
         }
 
     } catch (error) {
         errorMessage.value =
+            error.response?.data?.message ||
             error.response?.data?.error ||
             error.response?.data?.detail ||
-            "Login gagal. Periksa username dan password"
+            error.message ||
+            "Login gagal. Periksa email dan password";
     }
 }
 
