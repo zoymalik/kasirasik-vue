@@ -24,3 +24,6 @@ dist-ssr
 *.sw?
 .env
 request.rest
+
+# backup component/file/folder
+src/backup
