@@ -70,8 +70,8 @@ defineEmits(["toggle-sidebar"])
 const authStore = useAuthStore();
 const router = useRouter();
 
-const displayName = computed(()=>{
-    return authStore.user?.username || "Administrator";
+const displayName = computed(() => {
+    return authStore.user?.name || authStore.user?.email || "Administrator";
 });
 
 const initials = computed(()=>{
