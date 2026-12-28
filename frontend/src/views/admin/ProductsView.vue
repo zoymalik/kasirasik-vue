@@ -340,7 +340,9 @@ const selectedProduct = ref(null);
 
 const form = reactive({
   name: "",
+  sku: "",
   price: "",
+  cost_price: "",
   stock: "",
   id_category: "",
 });
@@ -400,7 +402,7 @@ async function loadProducts() {
       ...(selectedCategory.value ? { category: selectedCategory.value } : {}),
     });
 
-    products.value = normalizeList(response);
+    products.value = normalizeList(response.data);
     productCount.value = response.count ?? products.value.length;
     hasNext.value = Boolean(response.next);
   } catch (error) {
